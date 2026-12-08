@@ -4,6 +4,7 @@ import subprocess
 import sys
 import threading
 import unittest
+import unittest.mock
 import urllib.error
 import urllib.request
 
@@ -29,10 +30,23 @@ class HelloWorldTest(unittest.TestCase):
             return r.status, r.headers.get("Content-Type"), r.read().decode()
 
     def test_root(self):
-        status, ctype, body = self.get("/")
-        self.assertEqual(status, 200)
-        self.assertTrue(ctype.startswith("text/plain"))
-        self.assertEqual(body.strip(), f"Hello, World! (version {hello_world.VERSION})")
+        with urllib.request.urlopen(self.base + "/", timeout=5) as r:
+            body = r.read().decode()
+            self.assertEqual(r.status, 200)
+            self.assertTrue(r.headers.get("Content-Type").startswith("text/html"))
+            self.assertEqual(
+                r.headers.get("Content-Security-Policy"), "default-src 'none'; style-src 'unsafe-inline'"
+            )
+            self.assertEqual(r.headers.get("X-Content-Type-Options"), "nosniff")
+        self.assertIn("Hello, World!", body)
+        self.assertIn(hello_world.VERSION, body)
+        self.assertIn(hello_world.HOSTNAME, body)
+
+    def test_page_escapes_dynamic_values(self):
+        with unittest.mock.patch.multiple(hello_world, VERSION="<b>1</b>", HOSTNAME='"><script>'):
+            body = hello_world.page()
+        self.assertNotIn("<b>", body)
+        self.assertNotIn("<script>", body)
 
     def test_version(self):
         status, ctype, body = self.get("/version")
