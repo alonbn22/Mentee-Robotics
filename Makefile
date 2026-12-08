@@ -9,6 +9,8 @@ export AWS_REGION  ?= eu-west-2
 # Local terraform goes through a wrapper that exports the `aws login` session as env credentials.
 TF     := ./scripts/tf.sh
 TF_ENV := $(TF) -chdir=terraform/env
+# e.g. `make infra TF_FLAGS=-auto-approve` to skip the interactive "yes"
+TF_FLAGS ?=
 
 .PHONY: state account infra kubeconfig argocd outputs ci-vars live urls passwords destroy
 
@@ -17,11 +19,11 @@ state: ## Remote state bucket + lock table (once per account)
 
 account: ## IAM roles + ECR. Human-applied: no role may call IAM under the exam boundary
 	$(TF) -chdir=terraform/account init -input=false
-	$(TF) -chdir=terraform/account apply -input=false
+	$(TF) -chdir=terraform/account apply -input=false $(TF_FLAGS)
 
 infra: ## VPC, EKS and friends for $(ENV). Normally run by the terraform pipeline
 	$(TF_ENV) init -input=false -reconfigure -backend-config=envs/$(ENV).s3.tfbackend
-	$(TF_ENV) apply -input=false -var-file=envs/$(ENV).tfvars
+	$(TF_ENV) apply -input=false -var-file=envs/$(ENV).tfvars $(TF_FLAGS)
 
 kubeconfig:
 	aws eks update-kubeconfig --name $(CLUSTER) --alias $(CLUSTER)
