@@ -1,5 +1,4 @@
-# Part 2 - not enabled yet (see kustomization.yaml).
-# Requires the VPC CNI network policy agent to be enabled on the cluster.
+# Enforced by the VPC CNI network policy agent (enabled on the add-on in Terraform).
 # Nothing gets in or out of the namespace unless listed here. The app makes no
 # outbound calls at all (not even DNS), so there is no egress rule.
 apiVersion: networking.k8s.io/v1

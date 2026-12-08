@@ -11,8 +11,7 @@ resources:
   - servicemonitor.yaml
   - prometheusrule.yaml
   - dashboard.yaml
-  # Part 2: default-deny network policy, enable after the app is reachable
-  # - networkpolicy.yaml
+  - networkpolicy.yaml # default-deny both ways; only the ALB and Prometheus get in
   # Part 2: blue/green with Argo Rollouts. How to switch:
   #   1. comment out deployment.yaml above
   #   2. uncomment the three files below
