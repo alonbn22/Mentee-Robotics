@@ -25,4 +25,4 @@ resources:
 images:
   - name: hello-world
     newName: 030454160336.dkr.ecr.eu-west-2.amazonaws.com/exam-hello-world
-    newTag: "1.0.1"
+    newTag: "1.0.0"
