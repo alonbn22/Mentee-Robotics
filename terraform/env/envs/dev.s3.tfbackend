@@ -1,0 +1,5 @@
+bucket         = "exam-hello-tfstate-030454160336"
+key            = "dev/terraform.tfstate"
+region         = "eu-west-2"
+dynamodb_table = "exam-hello-tflock"
+encrypt        = true

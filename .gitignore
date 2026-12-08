@@ -1,0 +1,15 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.auto.tfvars
+crash.log
+
+# Python
+__pycache__/
+*.pyc
+
+# Local
+.DS_Store
+.claude/
+graphify-out/
