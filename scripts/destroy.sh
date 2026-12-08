@@ -28,5 +28,6 @@ fi
 "$ROOT/scripts/tf.sh" -chdir="$ROOT/terraform/env" destroy -input=false -var-file="envs/${ENV}.tfvars"
 
 echo
-echo "Environment '${ENV}' is gone. Account-level leftovers (roles, ECR, state) remain;"
-echo "remove them with: terraform -chdir=terraform/account destroy"
+echo "Environment '${ENV}' is gone. Account-level leftovers remain:"
+echo "  roles and ECR:  ./scripts/tf.sh -chdir=terraform/account destroy"
+echo "  state bucket and lock table (created by scripts/bootstrap-state.sh): delete by hand last"

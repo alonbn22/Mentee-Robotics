@@ -100,8 +100,10 @@ resource "aws_ecr_lifecycle_policy" "app" {
 
 data "aws_iam_policy_document" "github_trust" {
   for_each = {
-    ecr       = ["${var.github_subject_prefix}:ref:refs/heads/main"]
-    terraform = ["${var.github_subject_prefix}:ref:refs/heads/main", "${var.github_subject_prefix}:environment:*"]
+    ecr = ["${var.github_subject_prefix}:ref:refs/heads/main"]
+    # The apply job runs in a GitHub environment, which replaces the branch in the
+    # subject. One entry per environment; restrict each environment to `main` in GitHub.
+    terraform = [for env in var.envs : "${var.github_subject_prefix}:environment:${env}"]
   }
 
   statement {

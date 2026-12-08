@@ -16,7 +16,7 @@ resources:
   # Part 2: blue/green with Argo Rollouts. How to switch:
   #   1. comment out deployment.yaml above
   #   2. uncomment the three files below
-  #   3. set argoRollouts.enabled: true in gitops/bootstrap/values-dev.yaml
+  #   3. set argoRollouts.enabled: true in gitops/bootstrap/values.yaml
   # - rollout.yaml
   # - preview-service.yaml
   # - analysis-template.yaml
