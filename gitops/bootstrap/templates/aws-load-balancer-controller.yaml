@@ -35,7 +35,11 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: kube-system
-  # The chart generates a new webhook CA/cert on every render. Keep the first one.
+  # The chart generates a new webhook CA/cert on every render. Ignore that in the
+  # diff so the app stays Synced, but do NOT set RespectIgnoreDifferences: a sync
+  # must rewrite the Secret and both webhook caBundles together, from one render.
+  # (Keeping old values per resource left the validating webhook trusting a CA
+  # from a different render than the serving certificate on first install.)
   ignoreDifferences:
     - kind: Secret
       name: aws-load-balancer-tls
@@ -49,4 +53,4 @@ spec:
       kind: ValidatingWebhookConfiguration
       jqPathExpressions:
         - .webhooks[]?.clientConfig.caBundle
-  {{- include "bootstrap.syncPolicy" (list "RespectIgnoreDifferences=true") | nindent 2 }}
+  {{- include "bootstrap.syncPolicy" (list) | nindent 2 }}
