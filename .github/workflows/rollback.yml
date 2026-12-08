@@ -1,0 +1,119 @@
+name: rollback
+
+# Rollback = a Git commit that points the Kustomize image tag at an older,
+# already-built image. Argo CD syncs it. Nothing is rebuilt: ECR tags are immutable.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to roll back to (X.Y.Z). Empty = the release before the live one."
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency: rollback
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # OIDC to AWS (check the image exists)
+      contents: write # push the rollback commit
+    env:
+      KUSTOMIZE_DIR: gitops/apps/hello-world
+      REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+      APP_URL: ${{ vars.APP_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0 # tags are the release history
+          persist-credentials: true # the push below uses the job token
+
+      - name: Pick the target version
+        id: pick
+        env:
+          INPUT_VERSION: ${{ inputs.version }} # via env, never interpolated into the script
+        run: |
+          semver='^[0-9]+\.[0-9]+\.[0-9]+$'
+          current=$(yq '.images[] | select(.name == "hello-world") | .newTag' "$KUSTOMIZE_DIR/kustomization.yaml")
+          target=""
+          if [ -n "$INPUT_VERSION" ]; then
+            if ! [[ "$INPUT_VERSION" =~ $semver ]]; then
+              echo "::error::version must look like X.Y.Z"
+              exit 1
+            fi
+            target=$INPUT_VERSION
+          else
+            # Highest released version that sorts below the live one.
+            for t in $(git tag --sort=-v:refname | sed -n 's/^v//p' | grep -E "$semver" || true); do
+              if [ "$t" != "$current" ] && [ "$(printf '%s\n' "$t" "$current" | sort -V | head -n1)" = "$t" ]; then
+                target=$t
+                break
+              fi
+            done
+          fi
+          if [ -z "$target" ]; then
+            echo "::error::no release older than '$current' to roll back to"
+            exit 1
+          fi
+          if [ "$target" = "$current" ]; then
+            echo "::error::already running $current"
+            exit 1
+          fi
+          echo "current=$current" >>"$GITHUB_OUTPUT"
+          echo "target=$target" >>"$GITHUB_OUTPUT"
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Confirm the image exists in ECR
+        env:
+          TARGET: ${{ steps.pick.outputs.target }}
+        run: aws ecr describe-images --repository-name "$REPOSITORY" --image-ids "imageTag=$TARGET" --query 'imageDetails[0].[imageTags,imageDigest,imagePushedAt]'
+
+      - name: Commit the rollback
+        env:
+          CURRENT: ${{ steps.pick.outputs.current }}
+          TARGET: ${{ steps.pick.outputs.target }}
+          ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          account=$(cut -d: -f5 <<<"$ROLE_ARN")
+          image="$account.dkr.ecr.$AWS_REGION.amazonaws.com/$REPOSITORY:$TARGET"
+          (cd "$KUSTOMIZE_DIR" && kustomize edit set image "hello-world=$image")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "revert(deploy): roll back hello-world $CURRENT -> $TARGET"
+          for attempt in 1 2 3 4 5; do
+            if git pull --rebase origin main && git push origin HEAD:main; then
+              echo "Rolled back hello-world $CURRENT -> $TARGET (\`$image\`)" >>"$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep $((attempt * 3))
+          done
+          echo "::error::could not push the rollback commit to main"
+          exit 1
+
+      - name: Wait until the live service reports the target version
+        if: vars.APP_URL != ''
+        env:
+          TARGET: ${{ steps.pick.outputs.target }}
+        run: |
+          for i in $(seq 1 60); do
+            live=$(curl -fsSk --max-time 5 "$APP_URL/version" | jq -r .version 2>/dev/null || true)
+            echo "attempt $i: live='$live' want='$TARGET'"
+            [ "$live" = "$TARGET" ] && exit 0
+            sleep 10
+          done
+          echo "::error::$APP_URL/version did not report $TARGET within 10 minutes"
+          exit 1

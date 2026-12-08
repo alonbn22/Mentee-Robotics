@@ -1,0 +1,3 @@
+# Allow-list: the image needs exactly one file, so nothing else enters the build context.
+*
+!hello_world.py

@@ -1,0 +1,209 @@
+name: pipeline
+
+# test -> version -> image (build, scan, push, tag) -> deploy (GitOps commit) -> verify
+# Every job needs the previous one, so a failed test, build or scan stops the release.
+# No path filter: tests run on every PR and every push to main. Whether a push
+# becomes a release is decided by scripts/next-version.sh (did app/ change?).
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One run per ref. PRs cancel superseded runs; main never cancels a release midway.
+concurrency:
+  group: pipeline-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash # explicit bash = `-eo pipefail`
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Unit tests
+        run: python -m unittest discover -s app -v
+      - name: Version script self-test
+        run: bash scripts/next-version.sh --self-test
+
+  version:
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+      # Release only from a push to main; on a PR the version is just a preview.
+      release: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.next.outputs.release == 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # full history and tags: the version comes from them
+          persist-credentials: false
+      - name: Next version from Conventional Commits
+        id: next
+        run: bash scripts/next-version.sh
+
+  image:
+    needs: version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the vX.Y.Z git tag
+      id-token: write # OIDC to AWS, no long-lived keys
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      LOCAL_IMAGE: local/hello-world:${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true # the tag push below uses the job token
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: app
+          platforms: linux/amd64
+          load: true # into the local daemon: scan first, push only if clean
+          provenance: false # attestations cannot be loaded into the local daemon
+          tags: ${{ env.LOCAL_IMAGE }}
+          build-args: |
+            APP_VERSION=${{ needs.version.outputs.version }}
+            GIT_SHA=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test - the image reports its own version
+        run: test "$(docker run --rm "$LOCAL_IMAGE" --version)" = "$VERSION"
+
+      # trivy-action tags were hijacked in March 2026; pinned by SHA to the
+      # post-incident release, with the Trivy version set explicitly.
+      - name: Scan image (HIGH/CRITICAL with a fix available fail the build)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          scan-type: image
+          image-ref: ${{ env.LOCAL_IMAGE }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Scan Dockerfile for misconfiguration
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          scan-type: config
+          scan-ref: app
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+
+      # ---- release only (push to main with a change under app/) ----
+      - name: AWS credentials (OIDC)
+        if: needs.version.outputs.release == 'true'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: ECR login
+        id: ecr
+        if: needs.version.outputs.release == 'true'
+        uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
+      - name: Push to ECR
+        if: needs.version.outputs.release == 'true'
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+        run: |
+          image="$REGISTRY/$REPOSITORY:$VERSION"
+          # Tags are immutable in ECR. If this is a re-run after a later step
+          # failed, the tag is already there: keep it instead of failing the push.
+          if aws ecr describe-images --repository-name "$REPOSITORY" --image-ids "imageTag=$VERSION" >/dev/null 2>&1; then
+            echo "::notice::$image already exists, skipping push"
+          else
+            docker tag "$LOCAL_IMAGE" "$image"
+            docker push "$image"
+          fi
+          {
+            echo "### Released hello-world $VERSION"
+            echo "- image: \`$image\`"
+            echo "- commit: \`$GITHUB_SHA\`"
+            echo "- git tag: \`v$VERSION\`"
+          } >>"$GITHUB_STEP_SUMMARY"
+      - name: Tag the commit
+        if: needs.version.outputs.release == 'true'
+        run: |
+          git tag -f "v$VERSION" "$GITHUB_SHA"
+          git push origin "refs/tags/v$VERSION"
+
+  deploy:
+    needs: [version, image]
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # commit the new image tag; Argo CD syncs it to the cluster
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true # the push below uses the job token
+      - name: Set the image tag in Git
+        run: |
+          # Registry is derived from the role ARN: a job output holding the
+          # account id can be dropped by GitHub's secret masking.
+          account=$(cut -d: -f5 <<<"$ROLE_ARN")
+          image="$account.dkr.ecr.$AWS_REGION.amazonaws.com/$REPOSITORY:$VERSION"
+          (cd gitops/apps/hello-world && kustomize edit set image "hello-world=$image")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add gitops/apps/hello-world/kustomization.yaml
+          if git diff --cached --quiet; then
+            echo "::notice::Git already points at $VERSION"
+            exit 0
+          fi
+          git commit -m "chore(deploy): hello-world $VERSION"
+          for attempt in 1 2 3 4 5; do
+            if git pull --rebase origin main && git push origin HEAD:main; then
+              echo "Deployed \`$image\` via Git" >>"$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep $((attempt * 3))
+          done
+          echo "::error::could not push the deploy commit to main"
+          exit 1
+
+  verify:
+    needs: [version, deploy]
+    if: needs.version.outputs.release == 'true' && vars.APP_URL != ''
+    runs-on: ubuntu-latest
+    permissions: {}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      APP_URL: ${{ vars.APP_URL }}
+    steps:
+      - name: Wait until the live service reports the new version
+        run: |
+          # -k: the ALB serves a self-signed certificate (no DNS name yet).
+          for i in $(seq 1 60); do
+            live=$(curl -fsSk --max-time 5 "$APP_URL/version" | jq -r .version 2>/dev/null || true)
+            echo "attempt $i: live='$live' want='$VERSION'"
+            if [ "$live" = "$VERSION" ]; then
+              echo "Live at $APP_URL: version $VERSION" >>"$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::$APP_URL/version did not report $VERSION within 10 minutes"
+          exit 1

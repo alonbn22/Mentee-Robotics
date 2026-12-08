@@ -1,0 +1,18 @@
+version: 2
+updates:
+  # Base-image digest bumps. Prefix `fix` -> the merge is a patch release,
+  # so a base-image security fix ships on its own as X.Y.(Z+1).
+  - package-ecosystem: docker
+    directory: /app
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix
+
+  # Action SHA pins. Prefix `ci`; nothing under app/ changes, so no release.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
