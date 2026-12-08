@@ -60,7 +60,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def log_message(self, fmt, *args):
-        if self.path.split("?", 1)[0] not in QUIET_PATHS:
+        # A malformed or timed-out request has no path yet; still log it.
+        if getattr(self, "path", "").split("?", 1)[0] not in QUIET_PATHS:
             print(f"{self.address_string()} {fmt % args}", flush=True)
 
 
