@@ -1,0 +1,63 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-prometheus-stack
+  namespace: argocd
+spec:
+  project: platform
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    targetRevision: 94.5.0
+    helm:
+      valuesObject:
+        # Control-plane components are managed by EKS and cannot be scraped
+        kubeControllerManager:
+          enabled: false
+        kubeScheduler:
+          enabled: false
+        kubeEtcd:
+          enabled: false
+        kubeProxy:
+          enabled: false
+        defaultRules:
+          rules:
+            etcd: false
+            kubeControllerManager: false
+            kubeProxy: false
+            kubeSchedulerAlerting: false
+            kubeSchedulerRecording: false
+        grafana:
+          admin:
+            existingSecret: grafana-admin # ExternalSecret in gitops/platform-config
+            userKey: admin-user
+            passwordKey: admin-password
+          persistence:
+            enabled: false
+          sidecar:
+            dashboards:
+              searchNamespace: ALL # apps ship their own dashboard ConfigMaps
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+        prometheus:
+          prometheusSpec:
+            # Pick up ServiceMonitors / rules from every namespace, not only this release
+            serviceMonitorSelectorNilUsesHelmValues: false
+            podMonitorSelectorNilUsesHelmValues: false
+            ruleSelectorNilUsesHelmValues: false
+            retention: 24h
+            # no storageSpec = emptyDir: metrics are disposable in this environment
+            resources:
+              requests: {cpu: 100m, memory: 400Mi}
+        alertmanager:
+          alertmanagerSpec:
+            resources:
+              requests: {cpu: 10m, memory: 32Mi}
+        prometheusOperator:
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  # ServerSideApply: the CRDs are too large for client-side apply
+  {{- include "bootstrap.syncPolicy" (list "ServerSideApply=true") | nindent 2 }}

@@ -1,0 +1,36 @@
+# Part 2 - not enabled yet (see kustomization.yaml).
+# Requires the VPC CNI network policy agent to be enabled on the cluster.
+# Nothing gets in or out of the namespace unless listed here. The app makes no
+# outbound calls at all (not even DNS), so there is no egress rule.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-alb-and-prometheus
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: hello-world
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 10.0.96.0/20 # public subnets = ALB nodes
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - port: 8080

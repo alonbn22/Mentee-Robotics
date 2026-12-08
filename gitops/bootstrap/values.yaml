@@ -1,0 +1,12 @@
+# Defaults. Environment-specific values (vpcId, certificateArn) come from
+# values-dev.yaml, which is generated from Terraform outputs.
+env: dev
+clusterName: exam-hello-dev
+region: eu-west-2
+vpcId: ""
+certificateArn: ""
+repoURL: https://github.com/alonbn22/Mentee-Robotics.git
+targetRevision: main
+
+argoRollouts:
+  enabled: false # Part 2: blue/green, see gitops/apps/hello-world/kustomization.yaml

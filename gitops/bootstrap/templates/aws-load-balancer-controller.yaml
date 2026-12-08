@@ -1,0 +1,52 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: aws-load-balancer-controller
+  namespace: argocd
+spec:
+  project: platform
+  source:
+    repoURL: https://aws.github.io/eks-charts
+    chart: aws-load-balancer-controller
+    targetRevision: 3.7.1
+    helm:
+      valuesObject:
+        clusterName: {{ .Values.clusterName }}
+        # region and vpcId are explicit because pods cannot reach IMDS (hop limit 1)
+        region: {{ .Values.region }}
+        vpcId: {{ .Values.vpcId | quote }}
+        replicaCount: 1
+        serviceAccount:
+          name: aws-load-balancer-controller # bound to its IAM role by EKS Pod Identity
+        # Shield / WAF are global or unused APIs; the role is restricted to one region
+        enableShield: false
+        enableWaf: false
+        enableWafv2: false
+        # Only Ingresses are used; do not intercept type=LoadBalancer Services
+        enableServiceMutatorWebhook: false
+        {{- with .Values.certificateArn }}
+        # The one place the TLS certificate is configured: every Ingress of
+        # class "alb" gets it on its HTTPS listeners.
+        ingressClassParams:
+          spec:
+            certificateArn:
+              - {{ . }}
+        {{- end }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  # The chart generates a new webhook CA/cert on every render. Keep the first one.
+  ignoreDifferences:
+    - kind: Secret
+      name: aws-load-balancer-tls
+      jsonPointers:
+        - /data
+    - group: admissionregistration.k8s.io
+      kind: MutatingWebhookConfiguration
+      jqPathExpressions:
+        - .webhooks[]?.clientConfig.caBundle
+    - group: admissionregistration.k8s.io
+      kind: ValidatingWebhookConfiguration
+      jqPathExpressions:
+        - .webhooks[]?.clientConfig.caBundle
+  {{- include "bootstrap.syncPolicy" (list "RespectIgnoreDifferences=true") | nindent 2 }}

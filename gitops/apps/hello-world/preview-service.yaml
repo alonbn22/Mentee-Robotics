@@ -1,0 +1,17 @@
+# Part 2 - blue/green only. Argo Rollouts points this Service at the new
+# version before promotion. It carries the app label so the ServiceMonitor
+# scrapes it too (Prometheus job "hello-world-preview").
+apiVersion: v1
+kind: Service
+metadata:
+  name: hello-world-preview
+  labels:
+    app.kubernetes.io/name: hello-world
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: hello-world
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

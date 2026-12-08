@@ -1,0 +1,23 @@
+{{- if .Values.argoRollouts.enabled }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argo-rollouts
+  namespace: argocd
+spec:
+  project: platform
+  source:
+    repoURL: https://argoproj.github.io/argo-helm
+    chart: argo-rollouts
+    targetRevision: 2.43.12
+    helm:
+      valuesObject:
+        controller:
+          replicas: 1
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argo-rollouts
+  {{- include "bootstrap.syncPolicy" (list) | nindent 2 }}
+{{- end }}

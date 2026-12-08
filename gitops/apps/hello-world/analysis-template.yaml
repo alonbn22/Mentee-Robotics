@@ -1,0 +1,20 @@
+# Part 2 - blue/green only. Gate for promotion: every preview pod must be
+# scraped successfully by Prometheus for one minute.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: hello-world-preview-up
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  metrics:
+    - name: preview-up
+      initialDelay: 30s # let Prometheus discover the new pods
+      interval: 15s
+      count: 4
+      failureLimit: 1
+      successCondition: len(result) > 0 && result[0] == 1
+      provider:
+        prometheus:
+          address: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+          query: min(up{namespace="hello-world", job="hello-world-preview"})

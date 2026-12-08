@@ -1,0 +1,15 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: hello-world
+  namespace: argocd
+spec:
+  project: apps
+  source:
+    repoURL: {{ .Values.repoURL }}
+    targetRevision: {{ .Values.targetRevision }}
+    path: gitops/apps/hello-world
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: hello-world
+  {{- include "bootstrap.syncPolicy" (list) | nindent 2 }}

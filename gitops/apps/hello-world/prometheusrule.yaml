@@ -1,0 +1,28 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: hello-world
+  labels:
+    app.kubernetes.io/name: hello-world
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  groups:
+    - name: hello-world
+      rules:
+        - alert: HelloWorldDown
+          expr: absent(up{namespace="hello-world", job="hello-world"} == 1)
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: hello-world has no healthy target
+            description: Prometheus has not scraped a single healthy hello-world pod for 2 minutes.
+        - alert: HelloWorldVersionSkew
+          expr: count(count by (version) (app_info{namespace="hello-world", job="hello-world"})) > 1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: hello-world is serving more than one version
+            description: More than one app version has been live for 10 minutes - a rollout is probably stuck.

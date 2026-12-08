@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hello-world
+  labels:
+    # Pods only become Ready once the ALB target is healthy (zero-downtime rollouts)
+    elbv2.k8s.aws/pod-readiness-gate-inject: enabled
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+    # Part 2: the pods already comply, so enforcing is a one-line change
+    # pod-security.kubernetes.io/enforce: restricted

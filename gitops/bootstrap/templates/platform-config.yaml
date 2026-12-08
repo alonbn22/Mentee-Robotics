@@ -1,0 +1,15 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform-config
+  namespace: argocd
+spec:
+  project: platform
+  source:
+    repoURL: {{ .Values.repoURL }}
+    targetRevision: {{ .Values.targetRevision }}
+    path: gitops/platform-config
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  {{- include "bootstrap.syncPolicy" (list) | nindent 2 }}

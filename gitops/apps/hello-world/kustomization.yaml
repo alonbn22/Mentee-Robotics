@@ -1,0 +1,30 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: hello-world
+
+resources:
+  - namespace.yaml
+  - serviceaccount.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+  - pdb.yaml
+  - servicemonitor.yaml
+  - prometheusrule.yaml
+  - dashboard.yaml
+  # Part 2: default-deny network policy, enable after the app is reachable
+  # - networkpolicy.yaml
+  # Part 2: blue/green with Argo Rollouts. How to switch:
+  #   1. comment out deployment.yaml above
+  #   2. uncomment the three files below
+  #   3. set argoRollouts.enabled: true in gitops/bootstrap/values-dev.yaml
+  # - rollout.yaml
+  # - preview-service.yaml
+  # - analysis-template.yaml
+
+# CI rewrites the tag on every release:
+#   yq sets newName/newTag here (keeps these comments intact)
+images:
+  - name: hello-world
+    newName: 030454160336.dkr.ecr.eu-west-2.amazonaws.com/exam-hello-world
+    newTag: "0.0.0"

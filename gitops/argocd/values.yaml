@@ -1,0 +1,32 @@
+# Values for the one manual install:
+#   helm upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm \
+#     --version 10.20.6 -n argocd --create-namespace -f gitops/argocd/values.yaml
+# The UI Ingress lives in gitops/platform-config (it needs the LB controller first).
+configs:
+  params:
+    server.insecure: true # TLS terminates on the ALB
+  cm:
+    timeout.reconciliation: 60s
+    users.anonymous.enabled: "false"
+  rbac:
+    policy.default: "" # no default role: only the built-in admin can do anything
+
+dex:
+  enabled: false
+notifications:
+  enabled: false
+applicationSet:
+  replicas: 0 # not used
+
+controller:
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+server:
+  resources:
+    requests: {cpu: 25m, memory: 64Mi}
+repoServer:
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+redis:
+  resources:
+    requests: {cpu: 25m, memory: 32Mi}

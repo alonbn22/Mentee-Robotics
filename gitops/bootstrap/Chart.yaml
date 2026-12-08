@@ -1,0 +1,5 @@
+apiVersion: v2
+name: bootstrap
+description: App-of-apps - Argo CD projects and one Application per platform component
+type: application
+version: 0.1.0

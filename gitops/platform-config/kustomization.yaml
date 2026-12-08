@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Cluster-wide glue that needs the controllers (LB controller, External Secrets)
+# to exist first. Resources set their own namespace.
+resources:
+  - namespace-monitoring.yaml
+  - cluster-secret-store.yaml
+  - grafana-admin.yaml
+  - argocd-ingress.yaml
+  - grafana-ingress.yaml
+  # Part 2: enable after the platform is healthy
+  # - networkpolicies.yaml

@@ -1,0 +1,6 @@
+# Created here (not only by the kube-prometheus-stack app) so the Grafana admin
+# Secret can exist before Grafana starts.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
