@@ -24,8 +24,8 @@ if aws eks update-kubeconfig --name "$CLUSTER" --alias "$CLUSTER" >/dev/null 2>&
   done
 fi
 
-terraform -chdir="$ROOT/terraform/env" init -input=false -reconfigure -backend-config="envs/${ENV}.s3.tfbackend"
-terraform -chdir="$ROOT/terraform/env" destroy -input=false -var-file="envs/${ENV}.tfvars"
+"$ROOT/scripts/tf.sh" -chdir="$ROOT/terraform/env" init -input=false -reconfigure -backend-config="envs/${ENV}.s3.tfbackend"
+"$ROOT/scripts/tf.sh" -chdir="$ROOT/terraform/env" destroy -input=false -var-file="envs/${ENV}.tfvars"
 
 echo
 echo "Environment '${ENV}' is gone. Account-level leftovers (roles, ECR, state) remain;"

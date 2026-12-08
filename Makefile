@@ -6,7 +6,9 @@ ARGOCD_VER  := 10.20.6
 export AWS_PROFILE ?= new-profile-name
 export AWS_REGION  ?= eu-west-2
 
-TF_ENV := terraform -chdir=terraform/env
+# Local terraform goes through a wrapper that exports the `aws login` session as env credentials.
+TF     := ./scripts/tf.sh
+TF_ENV := $(TF) -chdir=terraform/env
 
 .PHONY: state account infra kubeconfig argocd outputs ci-vars live urls passwords destroy
 
@@ -14,8 +16,8 @@ state: ## Remote state bucket + lock table (once per account)
 	./scripts/bootstrap-state.sh
 
 account: ## IAM roles + ECR. Human-applied: no role may call IAM under the exam boundary
-	terraform -chdir=terraform/account init -input=false
-	terraform -chdir=terraform/account apply -input=false
+	$(TF) -chdir=terraform/account init -input=false
+	$(TF) -chdir=terraform/account apply -input=false
 
 infra: ## VPC, EKS and friends for $(ENV). Normally run by the terraform pipeline
 	$(TF_ENV) init -input=false -reconfigure -backend-config=envs/$(ENV).s3.tfbackend
@@ -36,8 +38,8 @@ argocd: kubeconfig ## One-time: install Argo CD and hand the cluster to Git
 ci-vars: ## Tell GitHub Actions where AWS is (variables, not secrets: nothing here is sensitive)
 	gh variable set AWS_REGION     -R $(REPO) -b "$(AWS_REGION)"
 	gh variable set ECR_REPOSITORY -R $(REPO) -b "exam-hello-world"
-	gh variable set AWS_ROLE_ARN   -R $(REPO) -b "$$(terraform -chdir=terraform/account output -raw github_ecr_role_arn)"
-	gh variable set TF_ROLE_ARN    -R $(REPO) -b "$$(terraform -chdir=terraform/account output -raw github_terraform_role_arn)"
+	gh variable set AWS_ROLE_ARN   -R $(REPO) -b "$$($(TF) -chdir=terraform/account output -raw github_ecr_role_arn)"
+	gh variable set TF_ROLE_ARN    -R $(REPO) -b "$$($(TF) -chdir=terraform/account output -raw github_terraform_role_arn)"
 	@alb=$$(kubectl -n hello-world get ingress hello-world -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null); \
 	  if [ -n "$$alb" ]; then gh variable set APP_URL -R $(REPO) -b "https://$$alb"; else echo "ALB not ready yet: rerun to set APP_URL"; fi
 
